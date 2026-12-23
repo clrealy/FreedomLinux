@@ -1,0 +1,4 @@
+# only the Non-Free ISO: firmware, so WiFi and graphics work out of the box
+firmware-linux firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-mediatek
+firmware-amd-graphics firmware-intel-graphics firmware-intel-sound firmware-sof-signed firmware-misc-nonfree bluez-firmware
+intel-microcode amd64-microcode

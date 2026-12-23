@@ -1,0 +1,28 @@
+# Freedom Linux
+
+Debian 13 with KDE Plasma, our own installer, and an eagle. `apt` is the package manager, and everything comes straight from
+Debian's repos, so Debian does the security updates.
+
+**[Download it from Releases](https://github.com/clrealy/FreedomLinux/releases/latest)**
+
+| ISO | Debian repos | Comes with |
+|---|---|---|
+| **Free** | `main` | Only free software. Most WiFi cards won't work without firmware |
+| **Non-Free** | `main contrib non-free non-free-firmware` | Firmware for WiFi, graphics and sound, plus Flathub |
+
+Flash an ISO with Etcher, `dd` or Ventoy, boot it (Secure Boot can stay on), and the installer opens by itself. It takes the whole drive.
+
+## Build it
+
+    sudo apt install mmdebstrap squashfs-tools xorriso mtools dosfstools librsvg2-bin debian-archive-keyring
+    sudo ./build.sh both        # or free / nonfree. Needs about 15 GB, the ISOs land in out/
+
+Or let GitHub do it: push a tag like `v1.1`, or go to **Actions**, **Build ISOs**, **Run workflow**. Both ISOs end up under Releases.
+
+## What's where
+
+- `packages.txt`, `packages-nonfree.txt`: what gets installed
+- `installer/freedom-installer`: the window. `installer/freedom-install`: the part that does the work
+- `overlay/`: files copied onto the system. `art/`: logo and wallpaper
+
+Freedom isn't made by or connected to the Debian project.

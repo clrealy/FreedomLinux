@@ -1,0 +1,149 @@
+#!/usr/bin/python3
+"""Freedom Linux installer, the window."""
+import json, random, re, subprocess, sys
+from PyQt6.QtCore import QProcess, Qt, QTimer
+from PyQt6.QtGui import QIcon, QPixmap
+from PyQt6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+                             QProgressBar, QPushButton, QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
+
+BACK = "/usr/lib/freedom/freedom-install"
+LOGO = "/usr/share/pixmaps/freedom-logo.png"
+KEYS = {"English (US)": "us", "English (UK)": "gb", "Español": "es", "Latin America": "latam", "Français": "fr", "Deutsch": "de", "Italiano": "it", "Português": "pt", "Português (Brasil)": "br", "Polski": "pl", "Svenska": "se", "Norsk": "no", "Dansk": "dk", "Suomi": "fi", "Türkçe": "tr"}
+SAYINGS = ["You can't wipe before you poop. We wiped first, it's fine.", "Not everything is all pancakes and poop stains.", "apt is the package manager. Keeping it simple.", "The eagle is flying the files over.", "No account, no ads, no \"let's finish setting up your PC\".", "Everything on here is yours. That's the whole point."]
+CSS = """
+* { font-size: 15px; } QWidget#root { background: #f7f4ec; color: #14213d; } QLabel, QRadioButton { color: #14213d; background: transparent; }
+QWidget#side { background: #1d3461; } QWidget#side QLabel { color: #b9c4dc; } QWidget#side QLabel[now="true"] { color: white; font-weight: 700; }
+QLabel#h1 { font-size: 30px; font-weight: 800; } QLabel#warn { color: #a3211f; font-weight: 600; } QLabel#dim { color: #56607a; }
+QLineEdit, QComboBox { background: white; color: #14213d; border: 1px solid #b8bccb; border-radius: 6px; padding: 9px; min-height: 20px; selection-background-color: #1d3461; selection-color: white; }
+QComboBox QAbstractItemView { background: white; color: #14213d; selection-background-color: #1d3461; selection-color: white; }
+QComboBox::drop-down { border: 0; width: 34px; } QComboBox::down-arrow { image: url(/usr/lib/freedom/arrow.png); width: 14px; height: 14px; }
+QLineEdit:focus, QComboBox:focus { border: 2px solid #1d3461; padding: 8px; }
+QPushButton { background: #1d3461; color: white; border: 2px solid #1d3461; border-radius: 6px; padding: 10px 26px; font-weight: 700; }
+QPushButton:hover { background: #294a88; } QPushButton:focus { border-color: #f2b01e; } QPushButton:disabled { background: #b8bccb; border-color: #b8bccb; }
+QPushButton#plain { background: transparent; color: #1d3461; } QPushButton#red { background: #c8322f; border-color: #c8322f; }
+QPushButton#red:disabled { background: #b8bccb; border-color: #b8bccb; }
+QRadioButton { background: white; border: 1px solid #b8bccb; border-radius: 8px; padding: 14px; } QRadioButton:checked { border: 2px solid #1d3461; padding: 13px; } QRadioButton:focus { border-color: #f2b01e; }
+QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: 0; }
+QProgressBar { background: #dcd8cc; border: 0; border-radius: 8px; height: 16px; } QProgressBar::chunk { background: #c8322f; border-radius: 8px; }
+"""
+
+def lbl(t, name="", wrap=True):
+    l = QLabel(t); l.setWordWrap(wrap); l.setTextFormat(Qt.TextFormat.PlainText)
+    if name: l.setObjectName(name)
+    return l
+
+class Win(QWidget):
+    def __init__(self):
+        super().__init__(objectName="root"); self.setWindowTitle("Install Freedom Linux"); self.setWindowIcon(QIcon(LOGO)); self.resize(860, 600); self.setStyleSheet(CSS)
+        self.busy = False; self.error = ""
+        row = QHBoxLayout(self); row.setContentsMargins(0, 0, 0, 0); row.setSpacing(0)
+        side = QWidget(objectName="side"); side.setFixedWidth(210); sv = QVBoxLayout(side); sv.setContentsMargins(24, 28, 16, 24); sv.setSpacing(14)
+        pic = QLabel(); pic.setPixmap(QPixmap(LOGO).scaled(110, 110, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)); sv.addWidget(pic); sv.addSpacing(14)
+        self.steps = [QLabel(s) for s in ("Welcome", "Drive", "You", "Last check", "Installing")]
+        for s in self.steps: sv.addWidget(s)
+        sv.addStretch(); row.addWidget(side)
+        right = QVBoxLayout(); right.setContentsMargins(38, 32, 38, 26); row.addLayout(right, 1)
+        self.pages = QStackedWidget(); right.setSpacing(18); right.addWidget(self.pages, 1)
+        nav = QHBoxLayout(); self.back = QPushButton("Back", objectName="plain"); self.next = QPushButton("Next"); nav.addWidget(self.back); nav.addStretch(); nav.addWidget(self.next); right.addLayout(nav)
+        self.back.clicked.connect(lambda: self.go(self.pages.currentIndex() - 1)); self.next.clicked.connect(self.forward)
+        for p in (self.welcome, self.drive, self.you, self.confirm, self.work): self.pages.addWidget(p())
+        self.go(0)
+
+    def page(self, title, sub=""):
+        w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(12); v.addWidget(lbl(title, "h1"))
+        if sub: v.addWidget(lbl(sub, "dim"))
+        return w, v
+    def welcome(self):
+        w, v = self.page("Let's get you some freedom", "You're running Freedom Linux off the USB right now. Click around and try it, nothing's been changed on this PC. When you like it, install it.")
+        f = QFormLayout(); f.setVerticalSpacing(12); f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft); v.addSpacing(8); v.addLayout(f)
+        self.keys = QComboBox(); self.keys.addItems(KEYS); f.addRow("Keyboard", self.keys)
+        self.zone = QComboBox(); self.zone.setEditable(True); self.zone.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        zones = subprocess.run(["timedatectl", "list-timezones"], capture_output=True, text=True).stdout.split() or ["America/New_York", "UTC"]
+        self.zones = set(zones); self.zone.addItems(zones); self.zone.setCurrentText("America/New_York" if "America/New_York" in self.zones else zones[0])
+        c = QCompleter(zones); c.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive); c.setFilterMode(Qt.MatchFlag.MatchContains); self.zone.setCompleter(c)
+        f.addRow("Timezone", self.zone); v.addStretch(); return w
+    def drive(self):
+        w, v = self.page("Where should it go?", "Freedom takes the whole drive. Everything on the one you pick gets erased.")
+        sc = QScrollArea(); sc.setWidgetResizable(True); box = QWidget(); self.dv = QVBoxLayout(box); self.dv.setContentsMargins(0, 0, 8, 0); self.dv.setSpacing(10); sc.setWidget(box); v.addWidget(sc, 1); self.dg = QButtonGroup(self); self.dg.buttonClicked.connect(lambda *_: self.check())
+        r = QPushButton("Look again", objectName="plain"); r.clicked.connect(self.scan); v.addWidget(r, 0, Qt.AlignmentFlag.AlignRight); return w
+    def scan(self):
+        for b in self.dg.buttons(): self.dg.removeButton(b)
+        while self.dv.count():
+            i = self.dv.takeAt(0)
+            if i.widget(): i.widget().deleteLater()
+        r = subprocess.run(["sudo", "-n", BACK, "disks"], capture_output=True, text=True); self.disks = json.loads(r.stdout or "[]")
+        for i, d in enumerate(self.disks):
+            on = "Has: " + ", ".join(d["inside"][:4]) if d["inside"] else "Looks empty"
+            b = QRadioButton(f"{d['model']}{' (USB)' if d['usb'] else ''}   {d['size']/10**9:.0f} GB\n{d['dev']}   {on}".replace("&", "&&")); self.dg.addButton(b, i); self.dv.addWidget(b)
+        if not self.disks: self.dv.addWidget(lbl("No drive found that's at least 12 GB. If this PC has one, look in the BIOS for \"RAID\" or \"Intel RST\" and switch it to AHCI.", "warn"))
+        self.dv.addStretch(); self.check()
+    def you(self):
+        w, v = self.page("Who are you?")
+        f = QFormLayout(); f.setVerticalSpacing(12); f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft); v.addLayout(f)
+        self.full, self.user, self.host, self.p1, self.p2 = (QLineEdit() for _ in range(5)); self.host.setText("freedom")
+        for p in (self.p1, self.p2): p.setEchoMode(QLineEdit.EchoMode.Password)
+        for t, e in (("Your name", self.full), ("Username", self.user), ("Computer name", self.host), ("Password", self.p1), ("Password again", self.p2)): f.addRow(t, e); e.textChanged.connect(self.check)
+        self.full.textEdited.connect(lambda t: self.user.setText(re.sub(r"^[^a-z]+|[^a-z0-9]", "", t.lower().split(" ")[0])[:31]) if not self.user.isModified() else None)
+        self.hint = lbl("", "warn"); v.addWidget(self.hint); v.addStretch(); return w
+    def confirm(self):
+        w, v = self.page("Last check"); self.sum = lbl(""); v.addWidget(self.sum); self.boom = lbl("", "warn"); v.addWidget(self.boom); v.addStretch(); return w
+    def work(self):
+        w, v = self.page("Installing"); self.title = v.itemAt(0).widget(); self.now = lbl("Getting ready"); self.bar = QProgressBar(); self.bar.setTextVisible(False); self.say = lbl("", "dim")
+        for x in (self.now, self.bar, self.say): v.addWidget(x)
+        v.addStretch(); return w
+
+    def problem(self):
+        i = self.pages.currentIndex()
+        if i == 0: return "" if self.zone.currentText() in self.zones else "timezone"
+        if i == 1: return "" if self.dg.checkedId() >= 0 else "drive"
+        if i == 2:
+            if not self.full.text().strip(): return " "
+            if re.search(r"[:,]", self.full.text()): return "Your name can't have : or , in it."
+            if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", self.user.text()) or self.user.text() in ("root", "nobody"): return "Usernames are lowercase letters and numbers, starting with a letter."
+            if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?", self.host.text()): return "The computer name can only have letters, numbers and dashes."
+            if not self.p1.text(): return " "
+            if self.p1.text() != self.p2.text(): return "The passwords don't match." if self.p2.text() else " "
+        return ""
+    def check(self, *_):
+        p = self.problem()
+        if self.pages.currentIndex() == 2: self.hint.setText(p.strip())
+        self.next.setEnabled(not p)
+    def go(self, i):
+        self.pages.setCurrentIndex(i)
+        for n, s in enumerate(self.steps): s.setProperty("now", "true" if n == i else "false"); s.style().unpolish(s); s.style().polish(s)
+        self.back.setVisible(0 < i < 4); self.next.setText("Erase and install" if i == 3 else "Next"); self.next.setObjectName("red" if i == 3 else ""); self.next.style().unpolish(self.next); self.next.style().polish(self.next)
+        if i == 1: self.scan()
+        if i == 2: self.full.setFocus()
+        if i == 3:
+            d = self.disks[self.dg.checkedId()]
+            self.sum.setText(f"Drive:  {d['model']}, {d['size']/10**9:.0f} GB ({d['dev']})\nName:  {self.full.text().strip()} ({self.user.text()})\nComputer:  {self.host.text()}\nTimezone:  {self.zone.currentText()}\nKeyboard:  {self.keys.currentText()}")
+            self.boom.setText(f"Everything on this drive gets erased{': ' + ', '.join(d['inside']) if d['inside'] else ''}. There's no undo.")
+            self.back.setFocus()
+        self.check()
+    def forward(self):
+        i = self.pages.currentIndex()
+        if i < 3: self.go(i + 1)
+        elif i == 3: self.start()
+        elif self.error: self.go(1)
+        else: subprocess.run(["systemctl", "reboot"])
+    def start(self):
+        d = self.disks[self.dg.checkedId()]; self.error = ""; self.busy = True; self.go(4); self.next.hide(); self.title.setText("Installing"); self.bar.setValue(0)
+        c = {"disk": d["dev"], "fullname": self.full.text().strip(), "user": self.user.text(), "host": self.host.text(), "password": self.p1.text(), "zone": self.zone.currentText(), "keys": KEYS[self.keys.currentText()]}
+        self.p = QProcess(self); self.p.readyReadStandardOutput.connect(self.read); self.p.finished.connect(self.done); self.p.start("sudo", ["-n", "systemd-inhibit", "--what=idle:sleep:shutdown:handle-lid-switch", "--who=Freedom Linux installer", "--why=Installing", BACK]); self.p.write(json.dumps(c).encode()); self.p.closeWriteChannel()
+        self.tick = QTimer(self); self.tick.timeout.connect(self.joke); self.tick.start(9000); self.joke()
+    def joke(self): self.say.setText(random.choice([s for s in SAYINGS if s != self.say.text()]))
+    def read(self):
+        while self.p.canReadLine():
+            l = bytes(self.p.readLine()).decode(errors="replace").strip()
+            if l.startswith("@ "): _, n, m = l.split(" ", 2); self.bar.setValue(int(n)); self.now.setText(m)
+            elif l.startswith("! "): self.error = l[2:]
+    def done(self, code, *_):
+        self.read(); self.tick.stop(); self.busy = False; self.next.show(); self.next.setEnabled(True)
+        if code or self.error:
+            self.error = self.error or "the installer stopped"; self.title.setText("That didn't work"); self.now.setText(self.error[0].upper() + self.error[1:] + "."); self.say.setText("The full log is in /var/log/freedom-install.log"); self.next.setText("Try again")
+        else:
+            self.p1.clear(); self.p2.clear(); self.title.setText("You're free"); self.now.setText("Freedom Linux is installed. Take the USB out when the screen goes black, and log in with your new account."); self.say.setText("Screeeee! That's the eagle. He's proud of you."); self.next.setText("Restart")
+    def closeEvent(self, e):
+        if self.busy: QMessageBox.warning(self, "Still installing", "It's in the middle of installing. Stopping now would leave the drive half done."); e.ignore()
+
+a = QApplication(sys.argv); a.setApplicationName("Freedom Linux installer"); a.setDesktopFileName("freedom-installer"); w = Win(); w.show(); sys.exit(a.exec())

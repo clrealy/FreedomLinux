@@ -1,0 +1,13 @@
+# both ISOs. Everything here is in Debian's main
+linux-image-amd64 live-boot live-config live-config-systemd live-tools user-setup systemd-sysv systemd-timesyncd
+grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed grub2-common efibootmgr
+locales console-setup keyboard-configuration sudo dbus polkitd plymouth plymouth-themes
+network-manager wpasupplicant wireless-regdb bluez rfkill iproute2 iputils-ping curl ca-certificates
+kde-plasma-desktop plasma-nm plasma-pa powerdevil bluedevil kscreen sddm-theme-breeze kde-config-sddm kde-config-gtk-style breeze-gtk-theme
+plasma-discover plasma-discover-backend-flatpak flatpak packagekit
+konsole dolphin kate ark gwenview okular kcalc kde-spectacle partitionmanager
+firefox-esr vlc pipewire-audio wireplumber cups system-config-printer
+fonts-noto-core fonts-noto-color-emoji fonts-hack
+unattended-upgrades fastfetch nano git htop unzip p7zip-full ntfs-3g exfatprogs dosfstools btrfs-progs
+python3-pyqt6 squashfs-tools fdisk parted
+mesa-vulkan-drivers mesa-va-drivers xwayland xdg-user-dirs

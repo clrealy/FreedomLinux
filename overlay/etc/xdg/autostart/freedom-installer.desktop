@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Freedom Linux
+Comment=Put Freedom Linux on this computer
+Exec=/usr/lib/freedom/freedom-installer
+Icon=freedom-logo
+Categories=System;
+StartupWMClass=freedom-installer

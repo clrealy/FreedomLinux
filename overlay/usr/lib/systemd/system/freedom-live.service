@@ -1,0 +1,12 @@
+[Unit]
+Description=Sign in by itself on the live USB
+ConditionKernelCommandLine=boot=live
+After=live-config.service
+Before=display-manager.service sddm.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'printf "[Autologin]\nUser=freedom\nSession=plasma\n" >/etc/sddm.conf; printf "\n[Daemon]\nAutolock=false\nLockOnResume=false\n" >>/etc/xdg/kscreenlockerrc; for p in AC Battery LowBattery; do printf "[$$p][Display]\nDimDisplayWhenIdle=false\nTurnOffDisplayWhenIdle=false\n[$$p][SuspendAndShutdown]\nAutoSuspendAction=0\n"; done >/etc/xdg/powerdevilrc'
+
+[Install]
+WantedBy=graphical.target

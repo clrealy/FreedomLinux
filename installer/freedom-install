@@ -1,0 +1,143 @@
+#!/usr/bin/python3
+"""Does the installing. The window (freedom-installer) starts this as root and sends the answers as JSON.
+Prints lines the window understands:  @ <percent> <what it's doing>     ! <what went wrong>"""
+import json, os, re, subprocess, sys, time
+
+T = "/mnt/freedom"
+LOG = open("/var/log/freedom-install.log" if os.geteuid() == 0 else os.devnull, "a")
+IMAGES = ["/run/live/medium/live/filesystem.squashfs", "/lib/live/mount/medium/live/filesystem.squashfs"]
+NAME = re.compile(r"[a-z][a-z0-9_-]{0,30}")
+HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+
+class Stop(Exception): pass
+
+def say(pct, msg): print(f"@ {pct} {msg}", flush=True); print(f"== {msg}", file=LOG, flush=True)
+def run(*a, inp=None, ok=False, env=None):
+    print("+", *a, file=LOG, flush=True)
+    r = subprocess.run(a, input=inp, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+    print(r.stdout, file=LOG, flush=True)
+    if r.returncode and not ok:
+        last = (r.stdout.strip().splitlines() or ["no message"])[-1]
+        raise Stop(f"{a[0]} failed: {last}")
+    return r.stdout
+def chroot(*a, **k):
+    return run("chroot", T, *a, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "DEBIAN_FRONTEND": "noninteractive", "HOME": "/root"}, **k)
+def write(path, text, mode=0o644):
+    p = T + path; os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f: f.write(text)
+    os.chmod(p, mode)
+def part(disk, n): return f"{disk}p{n}" if disk[-1].isdigit() else f"{disk}{n}"
+def uuid(dev): return run("blkid", "-c", "/dev/null", "-s", "UUID", "-o", "value", dev).strip()
+
+def disks():
+    """Drives we could install on: big enough, writable, and not the one we booted from."""
+    live = set()
+    for m in ("/run/live/medium", "/lib/live/mount/medium"):
+        src = subprocess.run(["findmnt", "-no", "SOURCE", m], capture_output=True, text=True).stdout.strip()
+        if src.startswith("/dev/"):
+            up = subprocess.run(["lsblk", "-nso", "NAME", "-l", src], capture_output=True, text=True).stdout.split()
+            live |= set(up)
+    j = json.loads(subprocess.run(["lsblk", "-Jbo", "NAME,SIZE,TYPE,RO,MODEL,TRAN,LABEL,FSTYPE"], capture_output=True, text=True).stdout)
+    out = []
+    for d in j["blockdevices"]:
+        if d["type"] != "disk" or d["ro"] or d["name"] in live or re.match(r"(zram|loop|sr|fd|ram|nbd)", d["name"]) or int(d["size"]) < 12 * 10**9: continue
+        inside = [f"{c.get('label') or c.get('fstype') or 'unknown'} ({int(c['size'])/10**9:.0f} GB)" for c in d.get("children", []) if int(c["size"]) > 3 * 10**9]
+        out.append({"dev": "/dev/" + d["name"], "size": int(d["size"]), "model": (d["model"] or "Drive").strip(), "usb": d["tran"] == "usb", "inside": inside})
+    return out
+
+def check(c):
+    if not NAME.fullmatch(c["user"]) or c["user"] in ("root", "nobody") : raise Stop("that username won't work")
+    if not HOST.fullmatch(c["host"]): raise Stop("that computer name won't work")
+    if not c["password"] or "\n" in c["password"] or ":" in c["fullname"] or "," in c["fullname"] or "\n" in c["fullname"]: raise Stop("the name or password has a character that won't work")
+    if not re.fullmatch(r"[A-Za-z0-9_+/-]+", c["zone"]) or not os.path.isfile("/usr/share/zoneinfo/" + c["zone"]) : raise Stop("unknown timezone")
+    if not re.fullmatch(r"[a-z]{2,8}", c["keys"]): raise Stop("unknown keyboard")
+    if c["disk"] not in [d["dev"] for d in disks()]: raise Stop("that drive isn't there anymore")
+
+def clean():
+    subprocess.run(["umount", "-R", T], stdout=LOG, stderr=LOG)
+
+def install(c):
+    check(c)
+    img = next((i for i in IMAGES if os.path.isfile(i)), None) or os.environ.get("FREEDOM_IMAGE")
+    if not img: raise Stop("can't find the system on the USB")
+    d = c["disk"]
+    say(1, "Wiping the drive")
+    clean()
+    for p in subprocess.run(["lsblk", "-nlpo", "NAME", d], capture_output=True, text=True).stdout.split()[1:]:
+        subprocess.run(["umount", p], stdout=LOG, stderr=LOG); subprocess.run(["swapoff", p], stdout=LOG, stderr=LOG)
+    run("wipefs", "-aq", d)
+    # both kinds of boot on every install, so the drive still starts if it moves to another PC
+    run("sfdisk", "-q", "--wipe", "always", "--wipe-partitions", "always", d, inp='label: gpt\nsize=1MiB, type=21686148-6449-6E6F-744E-656564454649\nsize=512MiB, type=uefi, name="EFI"\ntype=linux, name="Freedom"\n')
+    run("udevadm", "settle", ok=True)
+    esp, root = part(d, 2), part(d, 3)
+    for _ in range(40):
+        if os.path.exists(root): break
+        time.sleep(.25)
+    say(3, "Making it fresh")
+    run("mkfs.fat", "-F32", "-n", "FREEDOM_EFI", esp); run("mkfs.ext4", "-qF", "-L", "freedom", root)
+    os.makedirs(T, exist_ok=True); run("mount", root, T); os.makedirs(T + "/boot/efi"); run("mount", esp, T + "/boot/efi")
+
+    say(5, "Copying Freedom Linux")
+    p = subprocess.Popen(["unsquashfs", "-f", "-percentage", "-d", T, img], stdout=subprocess.PIPE, stderr=LOG, text=True)
+    last = -1
+    for l in p.stdout:
+        if l.strip().isdigit() and int(l) != last:
+            last = int(l); say(5 + last * 70 // 100, "Copying Freedom Linux")
+    # 2 = it copied everything but couldn't set some extra attribute. Anything else means missing files
+    if p.wait() not in (0, 2): raise Stop("the copy failed. The USB might be bad, try flashing it again")
+
+    say(76, "Setting it up")
+    write("/etc/fstab", f"UUID={uuid(root)} / ext4 defaults,noatime,errors=remount-ro 0 1\nUUID={uuid(esp)} /boot/efi vfat umask=0077 0 1\n")
+    write("/etc/hostname", c["host"] + "\n")
+    write("/etc/hosts", f"127.0.0.1 localhost\n127.0.1.1 {c['host']}\n\n::1 localhost ip6-localhost ip6-loopback\nff02::1 ip6-allnodes\nff02::2 ip6-allrouters\n")
+    write("/etc/default/keyboard", f'XKBMODEL="pc105"\nXKBLAYOUT="{c["keys"]}"\nXKBVARIANT=""\nXKBOPTIONS=""\nBACKSPACE="guess"\n')
+    write("/etc/xdg/kxkbrc", f"[Layout]\nLayoutList={c['keys']}\nUse=true\n")
+    write("/etc/timezone", c["zone"] + "\n")
+    lt = T + "/etc/localtime"
+    if os.path.lexists(lt): os.remove(lt)
+    os.symlink("/usr/share/zoneinfo/" + c["zone"], lt)
+    write("/etc/machine-id", "")   # a new one gets made on first boot
+    for m in ("dev", "dev/pts", "proc", "sys", "run"): run("mount", "--bind", "/" + m, f"{T}/{m}")
+    efi = os.path.isdir("/sys/firmware/efi/efivars")
+    if efi: run("mount", "-t", "efivarfs", "efivarfs", T + "/sys/firmware/efi/efivars", ok=True)
+
+    say(79, "Making your account")
+    groups = [g for g in "sudo audio video plugdev netdev lpadmin bluetooth cdrom dip".split() if re.search(rf"^{g}:", open(T + "/etc/group").read(), re.M)]
+    chroot("useradd", "-m", "-s", "/bin/bash", "-c", c["fullname"], "-G", ",".join(groups), c["user"])
+    chroot("chpasswd", inp=f"{c['user']}:{c['password']}\n")
+    chroot("passwd", "-l", "root")
+
+    say(82, "Taking out the USB-only parts")
+    chroot("apt-get", "purge", "-y", "live-boot", "live-boot-initramfs-tools", "live-config", "live-config-systemd", "live-tools", "user-setup", ok=True)
+    left = chroot("dpkg-query", "-W", "-f", "${Package} ${db:Status-Abbrev}\n", ok=True)
+    if re.search(r"^live-boot ii", left, re.M): raise Stop("couldn't take out the USB-only parts")
+    for f in ("/etc/xdg/autostart/freedom-installer.desktop", "/usr/share/applications/freedom-installer.desktop", "/usr/lib/systemd/system/freedom-live.service", "/etc/systemd/system/graphical.target.wants/freedom-live.service"):
+        if os.path.lexists(T + f): os.remove(T + f)
+
+    say(88, "Making it bootable")
+    chroot("update-initramfs", "-u", "-k", "all")
+    chroot("grub-install", "--target=i386-pc", "--recheck", d)
+    # Debian's signed GRUB always looks in EFI/debian, so that's where it goes. --force-extra-removable covers picky BIOSes
+    chroot("grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--bootloader-id=debian", "--uefi-secure-boot", "--force-extra-removable", "--no-nvram")
+    if efi:
+        for l in run("efibootmgr", ok=True).splitlines():
+            m = re.match(r"Boot([0-9A-F]{4})\*? Freedom Linux\b", l)
+            if m: run("efibootmgr", "-q", "-B", "-b", m[1], ok=True)
+        run("efibootmgr", "-q", "-c", "-d", d, "-p", "2", "-L", "Freedom Linux", "-l", r"\EFI\debian\shimx64.efi", ok=True)
+    chroot("update-grub")
+    if "root=UUID=" not in open(T + "/boot/grub/grub.cfg").read(): raise Stop("the boot menu didn't get made right")
+
+    say(98, "Finishing up")
+    os.makedirs(T + "/var/log", exist_ok=True)
+    LOG.flush(); run("cp", "/var/log/freedom-install.log", T + "/var/log/"); os.chmod(T + "/var/log/freedom-install.log", 0o600)
+    run("sync"); run("umount", "-R", T)
+    say(100, "Done")
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["disks"]: print(json.dumps(disks())); sys.exit()
+    if os.geteuid(): sys.exit("needs root")
+    os.chmod("/var/log/freedom-install.log", 0o600)
+    try: install(json.load(sys.stdin))
+    except Stop as e: clean(); print(f"! {e}", flush=True); sys.exit(1)
+    except Exception as e:
+        import traceback; traceback.print_exc(file=LOG); LOG.flush(); clean(); print(f"! something broke: {e}", flush=True); sys.exit(1)
