@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Make room
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
-      - run: sudo apt-get update && sudo apt-get install -y mmdebstrap squashfs-tools xorriso mtools dosfstools librsvg2-bin debian-archive-keyring
+      - run: sudo apt-get update && sudo apt-get install -y mmdebstrap squashfs-tools xorriso mtools dosfstools debian-archive-keyring
       - run: sudo ./build.sh ${{ matrix.edition }}
       - uses: actions/upload-artifact@v4
         with:

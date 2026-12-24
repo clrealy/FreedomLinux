@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds a Freedom Linux ISO.   sudo ./build.sh free     sudo ./build.sh nonfree     sudo ./build.sh both
-# Needs: mmdebstrap squashfs-tools xorriso mtools dosfstools librsvg2-bin debian-archive-keyring  (Debian or Ubuntu)
+# Needs: mmdebstrap squashfs-tools xorriso mtools dosfstools debian-archive-keyring  (Debian or Ubuntu)
 set -eo pipefail
 cd "$(dirname "$(readlink -f "$0")")"; TOP=$PWD VER=1.0 SUITE=trixie MIRROR=${MIRROR:-https://deb.debian.org/debian}
 [[ $EUID == 0 ]] || { echo "run it with sudo"; exit 1; }
@@ -18,11 +18,10 @@ mmdebstrap --mode=root --variant=important --architectures=amd64 --keyring="$KEY
 
 echo ":: making it Freedom"
 S=$R/usr/share
-mkdir -p "$S/wallpapers/Freedom/contents/images" "$S/icons/hicolor/scalable/apps" "$S/pixmaps"
-rsvg-convert -w 2560 art/wallpaper.svg -o "$S/wallpapers/Freedom/contents/images/2560x1600.png"
-rsvg-convert -w 1024 art/wallpaper.svg -o "$S/wallpapers/Freedom/contents/images/grub.png"
-rsvg-convert -w 512 art/logo.svg -o "$S/pixmaps/freedom-logo.png"; cp art/logo.svg "$S/icons/hicolor/scalable/apps/freedom-logo.svg"
-cp -r --no-preserve=ownership overlay/. "$R/"; install -m755 installer/freedom-install installer/freedom-installer "$R/usr/lib/freedom/"
+mkdir -p "$S/wallpapers/Freedom/contents/images" "$S/icons/hicolor/512x512/apps" "$S/pixmaps"
+cp art/wallpaper.png "$S/wallpapers/Freedom/contents/images/2560x1600.png"; cp art/grub.png "$S/wallpapers/Freedom/contents/images/"
+cp art/icon.png "$S/pixmaps/freedom-logo.png"; cp art/icon.png "$S/icons/hicolor/512x512/apps/freedom-logo.png"
+cp -r --no-preserve=ownership overlay/. "$R/"; install -m755 installer/freedom-install installer/freedom-installer "$R/usr/lib/freedom/"; install -m644 art/face.png "$R/usr/lib/freedom/"
 sed -i "s/Freedom Linux 1.0\"/Freedom Linux $VER ($name)\"/" "$R/usr/lib/freedom/os-release"; echo "VARIANT=\"$name\"" >>"$R/usr/lib/freedom/os-release"
 [[ ! -f $R/etc/apt/sources.list ]] || mv "$R/etc/apt/sources.list" "$B/"
 cat >"$R/etc/apt/sources.list.d/debian.sources" <<S
@@ -48,7 +47,7 @@ ln -sf freedom/os-release "$R/usr/lib/os-release"
 printf 'Freedom Linux %s \\n \\l\n\n' "$VER" >"$R/etc/issue"
 # boot splash: Plymouth's spinner with our eagle
 P=$S/plymouth/themes; cp -r "$P/spinner" "$P/freedom"; mv "$P/freedom/spinner.plymouth" "$P/freedom/freedom.plymouth"
-rsvg-convert -w 220 art/logo.svg -o "$P/freedom/watermark.png"
+cp art/eagle.png "$P/freedom/watermark.png"
 sed -i -e 's/^Name=.*/Name=Freedom/' -e 's/^Description=.*/Description=Freedom Linux/' -e 's#^ImageDir=.*#ImageDir=/usr/share/plymouth/themes/freedom#' -e 's/^WatermarkVerticalAlignment=.*/WatermarkVerticalAlignment=.4/' "$P/freedom/freedom.plymouth"
 c plymouth-set-default-theme freedom
 c systemctl enable freedom-live NetworkManager sddm bluetooth systemd-timesyncd >/dev/null 2>&1; c systemctl set-default graphical.target >/dev/null 2>&1

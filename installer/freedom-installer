@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, 
 
 BACK = "/usr/lib/freedom/freedom-install"
 LOGO = "/usr/share/pixmaps/freedom-logo.png"
+FACE = "/usr/lib/freedom/face.png"
 KEYS = {"English (US)": "us", "English (UK)": "gb", "Español": "es", "Latin America": "latam", "Français": "fr", "Deutsch": "de", "Italiano": "it", "Português": "pt", "Português (Brasil)": "br", "Polski": "pl", "Svenska": "se", "Norsk": "no", "Dansk": "dk", "Suomi": "fi", "Türkçe": "tr"}
 SAYINGS = ["You can't wipe before you poop. We wiped first, it's fine.", "Not everything is all pancakes and poop stains.", "apt is the package manager. Keeping it simple.", "The eagle is flying the files over.", "No account, no ads, no \"let's finish setting up your PC\".", "Everything on here is yours. That's the whole point."]
 CSS = """
@@ -38,7 +39,7 @@ class Win(QWidget):
         self.busy = False; self.error = ""
         row = QHBoxLayout(self); row.setContentsMargins(0, 0, 0, 0); row.setSpacing(0)
         side = QWidget(objectName="side"); side.setFixedWidth(210); sv = QVBoxLayout(side); sv.setContentsMargins(24, 28, 16, 24); sv.setSpacing(14)
-        pic = QLabel(); pic.setPixmap(QPixmap(LOGO).scaled(110, 110, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)); sv.addWidget(pic); sv.addSpacing(14)
+        pic = QLabel(); pic.setPixmap(QPixmap(FACE)); sv.addWidget(pic); sv.addSpacing(14)
         self.steps = [QLabel(s) for s in ("Welcome", "Drive", "You", "Last check", "Installing")]
         for s in self.steps: sv.addWidget(s)
         sv.addStretch(); row.addWidget(side)

@@ -42,9 +42,18 @@ clean)
     echo "Done. Freed about $(( (before - $(used)) / 1048576 )) MB."
     ;;
 update)
-    sudo apt-get update && sudo apt-get full-upgrade || exit 1
-    command -v flatpak >/dev/null && flatpak update
-    echo "Up to date. Stay free."
+    # everything. One part failing doesn't stop the others
+    bad=(); have() { command -v "$1" >/dev/null; }
+    echo ":: the system";              { sudo apt-get update && sudo apt-get full-upgrade; } || bad+=(system)
+    if have flatpak; then echo ":: flatpaks"; flatpak update || bad+=(flatpaks); fi
+    if have snap;    then echo ":: snaps";    sudo snap refresh || bad+=(snaps); fi
+    if have gurt;    then echo ":: GURT";     GURT_SYSTEM_UPGRADE=0 gurt upgrade || bad+=(GURT); fi
+    if have fwupdmgr; then
+        echo ":: firmware"; fwupdmgr refresh --force >/dev/null 2>&1; fwupdmgr update; r=$?
+        [[ $r == 0 || $r == 2 ]] || bad+=(firmware)     # 2 = nothing to update
+    fi
+    if (( ${#bad[@]} )); then echo "Didn't update: ${bad[*]}. Everything else did."; exit 1; fi
+    if [[ -e /run/reboot-required ]]; then echo "Up to date. Reboot to finish."; else echo "Up to date. Stay free."; fi
     ;;
 salute)
     cat <<'ART'
@@ -79,7 +88,7 @@ liberty: Freedom Linux system commands
   liberty info      what you're running
   liberty boot      your last boot times
   liberty clean     clear out leftovers and old logs
-  liberty update    update the system and your flatpaks
+  liberty update    update everything: system, flatpaks, GURT, firmware
   liberty salute    ...try it
 HELP
     ;;
