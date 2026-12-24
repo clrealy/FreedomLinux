@@ -1,0 +1,87 @@
+#!/bin/bash
+# liberty: Freedom Linux system commands. Brought back from Freedom Hat.
+
+used() { df -B1 --output=used / | tail -1; }
+
+case ${1-} in
+info)
+    . /etc/os-release
+    fastfetch 2>/dev/null || echo "$PRETTY_NAME"
+    printf '\n  running:   %s\n' "$PRETTY_NAME"
+    printf '  up:        %s\n' "$(uptime -p | sed 's/^up //')"
+    printf '  packages:  %s\n' "$(dpkg-query -W -f '${db:Status-Abbrev}\n' | grep -c '^ii')"
+    printf '  non-free:  %s\n\n' "$(dpkg-query -W -f '${db:Status-Abbrev}${Section}\n' | grep -c '^ii.*non-free')"
+    ;;
+boot)
+    # systemd already writes this down every boot, so there's nothing extra to run
+    # only admins can read the system log, so ask for the password when it's needed
+    j=(journalctl); [[ $EUID == 0 || " $(id -nG) " == *" adm "* ]] || j=(sudo journalctl)
+    log=$("${j[@]}" -q --no-pager -o short-iso _PID=1 MESSAGE_ID=b07a249cd024414a82dd00cd181378ff)
+    if [[ -z $log ]]; then echo "No boot times written down yet. Reboot once and check back."; exit 1; fi
+    echo "Last boots:"
+    awk '
+        function secs(s,  t) {              # "1min 2.345s" or "876ms" to seconds
+            t = 0
+            if (match(s, /[0-9]+min/))        t += substr(s, RSTART, RLENGTH - 3) * 60
+            if (match(s, /[0-9.]+ms/))        t += substr(s, RSTART, RLENGTH - 2) / 1000
+            else if (match(s, /[0-9.]+s/))    t += substr(s, RSTART, RLENGTH - 1)
+            return t
+        }
+        / = / { d[++n] = substr($1, 1, 10) " " substr($1, 12, 5); s = $0; sub(/.* = /, "", s); v[n] = secs(s) }
+        END {
+            for (i = (n > 5 ? n - 4 : 1); i <= n; i++) printf "  %s   %.1fs\n", d[i], v[i]
+            for (i = (n > 10 ? n - 9 : 1); i <= n; i++) { sum += v[i]; k++; if (!best || v[i] < best) best = v[i] }
+            if (k) printf "\n  average of the last %d: %.1fs, best: %.1fs\n", k, sum / k, best
+        }' <<<"$log"
+    ;;
+clean)
+    before=$(used)
+    sudo apt-get autoremove && sudo apt-get clean || exit 1
+    command -v flatpak >/dev/null && flatpak uninstall --unused
+    sudo journalctl -q --vacuum-time=30d
+    echo "Done. Freed about $(( (before - $(used)) / 1048576 )) MB."
+    ;;
+update)
+    sudo apt-get update && sudo apt-get full-upgrade || exit 1
+    command -v flatpak >/dev/null && flatpak update
+    echo "Up to date. Stay free."
+    ;;
+salute)
+    cat <<'ART'
+
+                                                               __..-'
+                                                         _.--''
+                                               _...__..-'
+                                             .'
+                                           .'
+                                         .'
+                                       .'
+            .------._                 ;
+      .-"""`-.<')    `-._           .'
+     (.--. _   `._       `'---.__.-'
+      `   `;'-.-'         '-    ._
+        .--'``  '._      - '   .
+         `""'-.    `---'    ,
+ ''--..__      `\
+         ``''---'`\      .'
+                   `'. '
+                     `'.
+
+     o7  liberty or bloat, never both
+
+ART
+    ;;
+john) echo "I am John, master of John." ;;
+""|help|-h|--help)
+    cat <<'HELP'
+liberty: Freedom Linux system commands
+
+  liberty info      what you're running
+  liberty boot      your last boot times
+  liberty clean     clear out leftovers and old logs
+  liberty update    update the system and your flatpaks
+  liberty salute    ...try it
+HELP
+    ;;
+*) echo "liberty: there's no '$1' command. Run 'liberty' to see them all." >&2; exit 1 ;;
+esac

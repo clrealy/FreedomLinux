@@ -12,6 +12,14 @@ Debian's repos, so Debian does the security updates.
 
 Flash an ISO with Etcher, `dd` or Ventoy, boot it (Secure Boot can stay on), and the installer opens by itself. It takes the whole drive.
 
+## The `liberty` command
+
+    liberty info      what you're running
+    liberty boot      your last boot times
+    liberty clean     clear out leftovers and old logs
+    liberty update    update the system and your flatpaks
+    liberty salute    try it
+
 ## Build it
 
     sudo apt install mmdebstrap squashfs-tools xorriso mtools dosfstools librsvg2-bin debian-archive-keyring

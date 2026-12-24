@@ -1,4 +1,4 @@
 {
-  "logo": { "source": "/usr/share/fastfetch/freedom.txt", "type": "file", "color": { "1": "blue", "2": "white", "3": "yellow", "4": "red" } },
+  "logo": { "source": "/usr/share/fastfetch/freedom.txt", "type": "file", "position": "top", "color": { "1": "blue", "2": "white", "3": "yellow", "4": "red" } },
   "modules": ["title", "separator", "os", "host", "kernel", "uptime", "packages", "shell", "display", "de", "wm", "terminal", "cpu", "gpu", "memory", "disk", "battery", "break", "colors"]
 }
