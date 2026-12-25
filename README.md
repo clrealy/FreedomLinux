@@ -28,8 +28,9 @@ Flash an ISO with Etcher, `dd` or Ventoy, boot it (Secure Boot can stay on), and
     liberty apple video.mp4     # puts it in the boot menu
     liberty apple remove        # takes it back out
 
-It plays the video in ASCII straight from GRUB, before any OS starts, and drops you back in the menu after. Space pauses, any other
-key quits. No sound. It needs UEFI with Secure Boot off (with it on, the entry hides), and you bring your own video.
+It plays the video in ASCII straight from GRUB, before any OS starts, and drops you back in the menu after. Space pauses, up
+and down are the volume, any other key quits. Sound comes from our own tiny HD Audio driver (`bootapple/hda.h`), and if it can't find
+your speakers it plays silent. It needs UEFI with Secure Boot off (with it on, the entry hides), and you bring your own video.
 
 ## Build it
 

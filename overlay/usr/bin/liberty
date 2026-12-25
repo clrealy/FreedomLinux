@@ -95,13 +95,14 @@ apple)
     command -v ffmpeg >/dev/null || sudo apt-get install ffmpeg || exit 1
     t=$(mktemp -d) || exit 1; trap 'rm -rf "$t"' EXIT
     echo "Turning it into ASCII..."
-    v=$(realpath -- "$2"); /usr/lib/freedom/badapple-convert "$v" "$t/badapple.bin" || exit 1
-    sudo install -D -m644 /usr/lib/freedom/badapple.efi "$d/badapple.efi" && sudo install -m644 "$t/badapple.bin" "$d/badapple.bin" && sudo update-grub ||
+    v=$(realpath -- "$2"); /usr/lib/freedom/badapple-convert "$v" "$t/badapple.bin" "$t/badapple.snd" || exit 1
+    sudo rm -f "$d/badapple.snd"
+    sudo install -D -m644 /usr/lib/freedom/badapple.efi "$d/badapple.efi" && sudo install -m644 "$t"/badapple.* "$d/" && sudo update-grub ||
         { echo "That didn't work. 'liberty apple remove' cleans it up."; exit 1; }
     # the last number in this file is 1 when Secure Boot is on
     if [[ $(od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk '{ x = $NF } END { print x }') == 1 ]]; then
         echo "It's in, but Secure Boot is on, so the boot menu hides it. Turn Secure Boot off in the BIOS to see it."
-    else echo "Reboot and pick Bad Apple. Space pauses, any other key quits."; fi
+    else echo "Reboot and pick Bad Apple. Space pauses, up and down are the volume, any other key quits."; fi
     ;;
 john) echo "I am John, master of John." ;;
 ""|help|-h|--help)

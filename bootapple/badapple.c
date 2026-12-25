@@ -1,5 +1,5 @@
 // Plays badapple.bin (see /usr/lib/freedom/badapple-convert) in ASCII, straight from the bootloader. No OS running.
-// Space pauses. Any other key quits, back to GRUB.    ./bootapple/build.sh builds it
+// Space pauses, up and down change the volume. Any other key quits, back to GRUB.    ./bootapple/build.sh builds it
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long long u64;
 typedef u64 S; typedef void *H;                         // EFI_STATUS, EFI_HANDLE
 #define ERR(s) ((s) >> 63)
@@ -13,7 +13,7 @@ typedef struct {
     S (*alloc)(u32, u64, void **); S (*free)(void *);
     H ev[6], proto[3]; S (*handle)(H, Guid *, void **);
     H more[9], exitbs, mono; S (*stall)(u64); S (*watchdog)(u64, u64, u64, u16 *);
-    H conn[2], open[3], perhandle, lochandles; S (*locate)(Guid *, void *, void **);
+    H conn[2], open[3], perhandle; S (*lochandles)(u32, Guid *, void *, u64 *, H **); S (*locate)(Guid *, void *, void **);
 } BS;
 typedef struct { Hdr h; u16 *vendor; u32 rev, pad; H inh; In *in; H outh; Out *out; H errh; Out *err; H rt; BS *bs; } Sys;
 typedef struct { u32 ver, w, h; } Info;
@@ -38,6 +38,7 @@ static u32 cols, rows, cw, ch, X, Y, *back, *glyphs;    // glyphs: every letter 
 static u8 *cells, *lo, *hi;                             // lo / hi: which part of a row changed
 
 static u64 tsc(void) { u32 a, d; __asm__ volatile("lfence; rdtsc" : "=a"(a), "=d"(d)); return (u64)d << 32 | a; }
+#include "hda.h"
 static S fail(u16 *why) { st->out->print(st->out, why); bs->stall(4000000); return 0; }
 
 static void touch(u32 r, u32 c) { if (c < lo[r]) lo[r] = c; if (c + 1 > hi[r]) hi[r] = c + 1; }
@@ -71,20 +72,25 @@ static u8 *frame(u8 *p, u8 *end) {
     return 0;
 }
 
+static u8 *load(File *root, u16 *name, u64 *size) {     // a whole file into memory
+    File *f; u8 *d = 0; u64 got;
+    if (ERR(root->open(root, &f, name, 1, 0))) return 0;
+    f->setpos(f, ~0ull); f->getpos(f, size); f->setpos(f, 0); got = *size;
+    if (*size >= 16 && *size <= 64 << 20 && !ERR(bs->alloc(2, *size, (void **)&d)) && (ERR(f->read(f, &got, d)) || got != *size)) { bs->free(d); d = 0; }
+    f->close(f); return d;
+}
+
 S efi_main(H me, Sys *sys) {
     st = sys; bs = sys->bs;
-    Loaded *li; Fs *fs; File *root, *f; u64 size, black = 0;
+    Loaded *li; Fs *fs; File *root; u64 size, ssize = 0, black = 0; u8 *data, *p, *sound; int loud = 0;
     if (ERR(bs->locate(&gGop, 0, (void **)&gop))) return fail(L"No graphics here, so no Bad Apple.\r\n");
     gop->set(gop, gop->mode->mode);                     // GRUB can change the screen without telling the firmware, so set it again
     if (ERR(bs->handle(me, &gLoaded, (void **)&li)) || ERR(bs->handle(li->dev, &gFs, (void **)&fs)) || ERR(fs->root(fs, &root)) ||
-        ERR(root->open(root, &f, L"\\EFI\\badapple\\badapple.bin", 1, 0))) return fail(L"badapple.bin is missing. Run: liberty apple your-video.mp4\r\n");
-    f->setpos(f, ~0ull); f->getpos(f, &size); f->setpos(f, 0);
-    u8 *data, *p;
-    if (size < 16 || size > 64 << 20 || ERR(bs->alloc(2, size, (void **)&data))) return fail(L"badapple.bin is a weird size.\r\n");
-    u64 got = size; S s = f->read(f, &got, data); f->close(f); root->close(root);
+        !(data = load(root, L"\\EFI\\badapple\\badapple.bin", &size))) return fail(L"badapple.bin is missing or broken. Run: liberty apple your-video.mp4\r\n");
+    sound = load(root, L"\\EFI\\badapple\\badapple.snd", &ssize); root->close(root);
     cols = data[4] | data[5] << 8; rows = data[6] | data[7] << 8;
     u32 fps = data[8], frames = *(u32 *)(data + 12), W = gop->mode->info->w, V = gop->mode->info->h;
-    if (ERR(s) || got != size || *(u32 *)data != 0x4C504142 || !cols || cols > 254 || !rows || rows > 200 || !fps) return fail(L"badapple.bin is broken. Make it again with liberty apple.\r\n");
+    if (*(u32 *)data != 0x4C504142 || !cols || cols > 254 || !rows || rows > 200 || !fps) return fail(L"badapple.bin is broken. Make it again with liberty apple.\r\n");
     cw = W / cols; if (V / rows / 2 < cw) cw = V / rows / 2;
     if (!cw) return fail(L"This screen is too small.\r\n");
     ch = cw * 2; X = (W - cols * cw) / 2; Y = (V - rows * ch) / 2;
@@ -102,26 +108,41 @@ S efi_main(H me, Sys *sys) {
     redraw();
     u64 t = tsc(); bs->stall(100000); u64 sec = (tsc() - t) * 10;
     Key k; while (!ERR(st->in->read(st->in, &k)));      // the Enter that got us here
-    p = data + 16; t = tsc();
+    if (sound && unpack(sound, ssize) && (loud = audio_on())) audio_start();     // no sound chip it knows: it just plays silent
+    p = data + 16; t = tsc(); u64 was = ~0ull, moved = t;
     for (u32 n = 0; n < frames && (p = frame(p, data + size)); ) {
         n++;
         if (tsc() - t < n * sec / fps) show();          // running late? skip drawing this one, catch up
         do {
+            if (loud) {                                 // the sound is the clock, so the picture always matches it
+                audio_fill();
+                u64 b = au.base + au.played, heard = b / 1764 * (sec / 100);
+                if (au.played != was) { was = au.played; moved = tsc(); }
+                if (tsc() - moved > sec / 2) { t = moved - heard; audio_off(); loud = 0; }      // it's stuck. Don't let it freeze the picture
+                else t = tsc() - (heard + b % 1764 * (sec / 100) / 1764);
+            }
             if (!ERR(st->in->read(st->in, &k))) {
+                if (k.scan == 1 || k.scan == 2) { if (loud) audio_volume(k.scan == 1 ? 1 : -1); continue; }
                 if (k.ch != ' ') goto out;
                 u64 stop = tsc(); static const char msg[] = "  it's just letters  ";
+                if (loud) audio_stop();
                 if (cols >= sizeof msg) for (u32 i = 0; i < sizeof msg - 1; i++) letter(rows / 2, (cols - sizeof msg) / 2 + i, msg[i]);
                 show();
                 while (ERR(st->in->read(st->in, &k))) bs->stall(10000);
                 if (k.ch != ' ') goto out;
-                redraw(); t += tsc() - stop;
+                redraw(); if (loud) audio_start();
+                t += tsc() - stop; moved = tsc();
             }
             bs->stall(1000);
         } while (tsc() - t < n * sec / fps);
     }
 out:
+#ifdef TEST
+    { char d[24]; int i = 0; u32 x = late; do d[i++] = '0' + x % 10; while (x /= 10); while (i--) __asm__ volatile("outb %0, $0xe9" :: "a"(d[i])); }
+#endif
+    audio_off();
     gop->blt(gop, (u32 *)&black, 0, 0, 0, 0, 0, W, V, 0);
     st->out->clear(st->out);
-    bs->free(cells); bs->free(back); bs->free(glyphs); bs->free(data);
+    bs->free(cells); bs->free(back); bs->free(glyphs); bs->free(data); if (sound) bs->free(sound); if (song) bs->free(song);
     return 0;
 }

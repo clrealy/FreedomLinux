@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Turns a video into ASCII that badapple.efi can play.   badapple-convert video.mp4 badapple.bin"""
+"""Turns a video into ASCII and sound that badapple.efi can play.   badapple-convert video.mp4 badapple.bin badapple.snd"""
 import re, struct, subprocess, sys
 COLS, ROWS, FPS = 120, 45, 30
 
@@ -39,7 +39,23 @@ def pack(new, old):
         at = m.end()
     return out + b"\0"
 
-def main(video, dest):
+def sound(video, dest):
+    """small, and easy to unpack in a bootloader. Returns how big it came out, or 0 if the video has no sound"""
+    w = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", video, "-map", "0:a:0?", "-vn", "-ac", "2", "-ar", "44100", "-c:a", "adpcm_ima_wav",
+        "-f", "wav", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    at = 12; block = 0
+    while at + 8 <= len(w):
+        name, size = w[at:at + 4], struct.unpack("<I", w[at + 4:at + 8])[0]
+        if name == b"fmt ": block = struct.unpack("<H", w[at + 20:at + 22])[0]
+        if name == b"data":
+            data = w[at + 8:at + 8 + size]
+            if not data or not block or len(data) > 63 << 20: return 0
+            with open(dest, "wb") as o: o.write(b"BAPS" + struct.pack("<III", block, 44100, 0) + data)
+            return len(data)
+        at += 8 + size + size % 2
+    return 0
+
+def main(video, dest, snd):
     w, h = COLS * 2, ROWS * 4
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-i", video, "-map", "0:v:0", "-an", "-vf",
         f"fps={FPS},scale={w}:{h}:force_original_aspect_ratio=decrease:flags=area,pad={w}:{h}:-1:-1,scale={w}:{ROWS * 2}:flags=area,format=gray",
@@ -57,7 +73,8 @@ def main(video, dest):
     if ff.wait() or not frames: sys.exit("ffmpeg couldn't read that video.")
     with open(dest, "wb") as o: o.write(b"BAPL" + struct.pack("<HHBxxxI", COLS, ROWS, FPS, frames) + out)
     print(f"\r  {frames // FPS} seconds of video, {(len(out) + 16) / 1e6:.1f} MB")
+    n = sound(video, snd); print(f"  sound, {n / 1e6:.1f} MB" if n else "  no sound")
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3: sys.exit(__doc__)
+    if len(sys.argv) != 4: sys.exit(__doc__)
     main(*sys.argv[1:])
