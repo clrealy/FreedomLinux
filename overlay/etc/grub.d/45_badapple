@@ -1,0 +1,17 @@
+#!/bin/sh
+# Puts Bad Apple in the boot menu, if "liberty apple" set it up
+set -e
+[ -s /boot/efi/EFI/badapple/badapple.efi ] && [ -s /boot/efi/EFI/badapple/badapple.bin ] || exit 0
+. /usr/share/grub/grub-mkconfig_lib
+echo "Found Bad Apple" >&2
+# With Secure Boot on ($lockdown) GRUB won't start it, so it isn't shown then
+echo 'if [ "$grub_platform" = efi -a "$lockdown" != y ]; then'
+echo "menuentry 'Bad Apple' --class badapple {"
+prepare_grub_to_access_device "$(grub-probe --target=device /boot/efi)" | sed 's/^/	/'
+echo "	chainloader /EFI/badapple/badapple.efi"
+# GRUB lets go of the screen first and takes it back after, or the menu can come back scrambled
+if [ "$GRUB_TERMINAL_OUTPUT" = gfxterm ]; then echo "	terminal_output console"; fi
+echo "	boot"
+if [ "$GRUB_TERMINAL_OUTPUT" = gfxterm ]; then echo "	terminal_output gfxterm"; fi
+echo "}"
+echo "fi"

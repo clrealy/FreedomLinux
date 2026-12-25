@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+"""Turns a video into ASCII that badapple.efi can play.   badapple-convert video.mp4 badapple.bin"""
+import re, struct, subprocess, sys
+COLS, ROWS, FPS = 120, 45, 30
+
+# How much ink each letter has in its corners (top left, top right, bottom left, bottom right), 0 to 32, in the PC boot font
+INK = {
+    ' ': (0, 0, 0, 0), '.': (0, 0, 2, 2), ',': (0, 0, 5, 3), ':': (2, 2, 2, 2), ';': (2, 2, 4, 2), "'": (7, 0, 0, 0),
+    '`': (5, 1, 0, 0), '"': (7, 7, 0, 0), '-': (4, 3, 0, 0), '_': (0, 0, 4, 4), '~': (6, 4, 0, 0), '=': (3, 3, 3, 3),
+    '+': (5, 5, 2, 2), '*': (8, 8, 4, 4), '^': (7, 5, 0, 0), '/': (1, 6, 7, 0), '\\': (11, 1, 1, 8), '|': (6, 6, 4, 4),
+    '(': (9, 3, 5, 3), ')': (3, 9, 3, 5), '<': (5, 5, 3, 5), '>': (5, 5, 5, 3), '#': (12, 11, 10, 9), '%': (5, 6, 7, 4),
+    '&': (14, 10, 9, 8), '$': (14, 11, 8, 10), '@': (13, 12, 11, 7), 'M': (18, 15, 8, 8), 'W': (14, 12, 12, 10), 'N': (18, 15, 8, 8),
+    'H': (14, 13, 8, 8), 'B': (15, 12, 10, 8), '8': (14, 12, 9, 8), 'd': (7, 12, 9, 8), 'b': (14, 5, 9, 8), 'q': (7, 6, 10, 15),
+    'p': (7, 6, 17, 8), 'P': (15, 10, 10, 0), 'Y': (11, 11, 5, 5), 'L': (14, 0, 10, 6), 'J': (1, 13, 9, 7), '7': (7, 12, 8, 0),
+    'V': (12, 12, 7, 5),
+}
+
+def letters():
+    """for every mix of 4 greys in 4 corners, the letter that looks the most like it"""
+    full = max(sum(v) for v in INK.values()) / 4
+    out = bytearray()
+    for i in range(256):
+        want = [(i >> s & 3) / 3 * full for s in (0, 2, 4, 6)]
+        out.append(ord(min(INK, key=lambda c: sum((a - b) ** 2 for a, b in zip(INK[c], want)) + (sum(INK[c]) - sum(want)) ** 2 / 4)))
+    out[0], out[255] = ord(" "), ord("@")
+    return bytes(out)
+
+def pack(new, old):
+    """only what changed. The other end is frame() in badapple.c"""
+    n = COLS * ROWS; out = bytearray(); at = 0
+    diff = (int.from_bytes(new, "big") ^ int.from_bytes(old, "big")).to_bytes(n, "big")
+    for m in re.finditer(rb"[^\0]+(?:\0{1,2}[^\0]+)*", diff):
+        gap = m.start() - at
+        while gap >= 64: k = min(gap // 64, 64); out.append(0xBF + k); gap -= k * 64
+        if gap: out.append(0x7F + gap)
+        for r in re.finditer(rb"(.)\1{2,63}|(?:(.)(?!\2\2)){1,63}", new[m.start():m.end()], re.S):
+            s = r[0]
+            out += bytes([0x3F + len(s), s[0]]) if r[1] else bytes([len(s)]) + s
+        at = m.end()
+    return out + b"\0"
+
+def main(video, dest):
+    w, h = COLS * 2, ROWS * 4
+    ff = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-i", video, "-map", "0:v:0", "-an", "-vf",
+        f"fps={FPS},scale={w}:{h}:force_original_aspect_ratio=decrease:flags=area,pad={w}:{h}:-1:-1,scale={w}:{ROWS * 2}:flags=area,format=gray",
+        "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
+    look = letters(); level = [bytes(min(3, (v * 3 + 127) // 255) << s for v in range(256)) for s in (0, 2, 4, 6)]
+    old = b" " * (COLS * ROWS); out = bytearray(); frames = 0; size = w * ROWS * 2
+    while len(f := ff.stdout.read(size)) == size:
+        top = b"".join(f[y * w:(y + 1) * w] for y in range(0, ROWS * 2, 2)); low = b"".join(f[y * w:(y + 1) * w] for y in range(1, ROWS * 2, 2))
+        mix = 0
+        for plane, t in zip((top[::2], top[1::2], low[::2], low[1::2]), level): mix |= int.from_bytes(plane.translate(t), "big")
+        new = mix.to_bytes(COLS * ROWS, "big").translate(look)
+        out += pack(new, old); old = new; frames += 1
+        if len(out) > 60 << 20: ff.kill(); sys.exit("That video is too long for a bootloader.")
+        if frames % 300 == 0: print(f"\r  {frames // FPS} seconds done", end="", flush=True)
+    if ff.wait() or not frames: sys.exit("ffmpeg couldn't read that video.")
+    with open(dest, "wb") as o: o.write(b"BAPL" + struct.pack("<HHBxxxI", COLS, ROWS, FPS, frames) + out)
+    print(f"\r  {frames // FPS} seconds of video, {(len(out) + 16) / 1e6:.1f} MB")
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3: sys.exit(__doc__)
+    main(*sys.argv[1:])

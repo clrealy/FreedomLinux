@@ -6,7 +6,7 @@ network-manager wpasupplicant wireless-regdb bluez rfkill iproute2 iputils-ping 
 kde-plasma-desktop plasma-nm plasma-pa powerdevil bluedevil kscreen sddm-theme-breeze kde-config-sddm libpam-kwallet5 kde-config-gtk-style breeze-gtk-theme
 flatpak
 konsole dolphin kate ark gwenview okular kcalc kde-spectacle partitionmanager
-firefox-esr vlc pipewire-audio wireplumber pulseaudio-utils cups system-config-printer
+firefox-esr vlc ffmpeg pipewire-audio wireplumber pulseaudio-utils cups system-config-printer
 fonts-noto-core fonts-noto-color-emoji fonts-hack
 unattended-upgrades fastfetch nano git htop unzip p7zip-full ntfs-3g exfatprogs dosfstools btrfs-progs
 python3-pyqt6 squashfs-tools fdisk parted

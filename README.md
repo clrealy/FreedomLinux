@@ -20,7 +20,16 @@ Flash an ISO with Etcher, `dd` or Ventoy, boot it (Secure Boot can stay on), and
     liberty boot      your last boot times
     liberty clean     clear out leftovers and old logs
     liberty update    update everything: system, flatpaks, GURT, firmware
+    liberty apple     Bad Apple in the bootloader
     liberty salute    try it
+
+### Bad Apple
+
+    liberty apple video.mp4     # puts it in the boot menu
+    liberty apple remove        # takes it back out
+
+It plays the video in ASCII straight from GRUB, before any OS starts, and drops you back in the menu after. Space pauses, any other
+key quits. No sound. It needs UEFI with Secure Boot off (with it on, the entry hides), and you bring your own video.
 
 ## Build it
 
@@ -33,6 +42,7 @@ Or let GitHub do it: push a tag like `v1.1`, or go to **Actions**, **Build ISOs*
 
 - `packages.txt`, `packages-nonfree.txt`: what gets installed
 - `installer/freedom-installer`: the window. `installer/freedom-install`: the part that does the work
+- `bootapple/`: the Bad Apple player, a tiny UEFI program. `bootapple/build.sh` rebuilds the copy in `overlay/`
 - `overlay/`: files copied onto the system. `art/`: the eagle, and `eagle.py` that draws him out of ASCII
 
 Freedom isn't made by or connected to the Debian project.
